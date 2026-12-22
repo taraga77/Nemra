@@ -22,12 +22,19 @@ jobs:
           java-version: '21'
 
       - name: Set up Android SDK
-        uses: android-actions/setup-android@v3
+        uses: android-actions/setup-android@v4
+        with:
+          accept-android-sdk-licenses: 'true'
+          log-accepted-android-sdk-licenses: 'false'
+          packages: 'platform-tools'
 
-      - name: Accept Android SDK licenses and install required tools
+      - name: Install Android 37 SDK components
         run: |
           yes | sdkmanager --licenses > /dev/null || true
-          sdkmanager "platform-tools" || true
+          sdkmanager "platforms;android-37.0" "build-tools;37.0.0" || {
+            echo "Fallback: checking available API 37 packages..."
+            sdkmanager --list | grep -E "android-37|build-tools;37" || true
+          }
 
       - name: Restore debug keystore for Firebase Sign-In SHA-1
         run: |
