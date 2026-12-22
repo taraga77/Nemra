@@ -24,8 +24,14 @@ jobs:
       - name: Set up Android SDK
         uses: android-actions/setup-android@v3
 
+      - name: Accept Android SDK licenses and install required tools
+        run: |
+          yes | sdkmanager --licenses > /dev/null || true
+          sdkmanager "platform-tools" || true
+
       - name: Restore debug keystore for Firebase Sign-In SHA-1
         run: |
+          set -e
           if [ -f debug.keystore.base64 ]; then
             tr -d '[:space:]' < debug.keystore.base64 | base64 -d > debug.keystore
           else
@@ -34,6 +40,7 @@ jobs:
               -keyalg RSA -keysize 2048 -validity 10000 \
               -dname "CN=Android Debug,O=Android,C=US"
           fi
+          ls -lh debug.keystore
 
       - name: Prepare Gradle wrapper
         run: chmod +x gradlew
@@ -42,7 +49,13 @@ jobs:
         uses: gradle/actions/setup-gradle@v4
 
       - name: Build Debug APK
-        run: ./gradlew :app:assembleDebug --no-daemon --stacktrace
+        run: |
+          ./gradlew :app:assembleDebug \
+            --no-daemon \
+            --stacktrace \
+            -Dorg.gradle.jvmargs=-Xmx3g \
+            -Dorg.gradle.configuration-cache=false
+          ls -lh app/build/outputs/apk/debug/app-debug.apk
 
       - name: Upload Dawr 61 APK
         uses: actions/upload-artifact@v4
