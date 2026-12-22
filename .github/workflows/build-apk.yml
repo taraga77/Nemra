@@ -21,6 +21,11 @@ jobs:
           distribution: temurin
           java-version: '21'
 
+      - name: Verify required project files
+        run: |
+          echo "Checking required files..."
+          ls -lh app/google-services.json app/src/main/res/values/firebase_applet_config.xml app/src/main/res/font/cairo.ttf app/src/main/res/drawable-nodpi/ || true
+
       - name: Set up Android SDK
         uses: android-actions/setup-android@v4
         with:
@@ -60,7 +65,7 @@ jobs:
           ./gradlew :app:assembleDebug \
             --no-daemon \
             --stacktrace \
-            -Dorg.gradle.jvmargs=-Xmx3g \
+            -Dorg.gradle.jvmargs=-Xmx4g \
             -Dorg.gradle.configuration-cache=false
           ls -lh app/build/outputs/apk/debug/app-debug.apk
 
