@@ -1,0 +1,194 @@
+{
+  "entities": {
+    "UserProfile": {
+      "title": "UserProfile",
+      "description": "Authenticated user profile storing role and PII isolated to owner or supervisors.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string", "description": "Firebase Auth UID matching document ID." },
+        "fullName": { "type": "string", "description": "Display full name." },
+        "email": { "type": "string", "description": "Verified Google account email." },
+        "phoneNumber": { "type": "string", "description": "Optional phone number." },
+        "rickshawNumber": { "type": "string", "description": "Optional linked rickshaw plate number." },
+        "linkedDriverId": { "type": "string", "description": "Optional linked document ID in drivers collection." },
+        "role": { "type": "string", "enum": ["SUPERVISOR", "DRIVER"], "description": "Authorization role." },
+        "active": { "type": "boolean", "description": "Whether account is active." },
+        "createdAt": { "type": "string", "format": "date-time", "description": "Server timestamp on creation." },
+        "updatedAt": { "type": "string", "format": "date-time", "description": "Server timestamp on last update." }
+      },
+      "required": ["userId", "fullName", "email", "role", "active", "createdAt", "updatedAt"]
+    },
+    "SupervisorRecord": {
+      "title": "SupervisorRecord",
+      "description": "Trusted allowlist record for authorized route 61 supervisors.",
+      "type": "object",
+      "properties": {
+        "supervisorUid": { "type": "string", "description": "Firebase Auth UID of the supervisor." },
+        "email": { "type": "string", "description": "Verified Google email of the supervisor." },
+        "fullName": { "type": "string", "description": "Full name of the supervisor." },
+        "addedBy": { "type": "string", "description": "UID of the supervisor who authorized this record." },
+        "createdAt": { "type": "string", "format": "date-time", "description": "Server timestamp." }
+      },
+      "required": ["supervisorUid", "email", "fullName", "addedBy", "createdAt"]
+    },
+    "DriverRecord": {
+      "title": "DriverRecord",
+      "description": "Registered Bajaj rickshaw driver managed exclusively by supervisors.",
+      "type": "object",
+      "properties": {
+        "fullName": { "type": "string", "description": "Driver full name." },
+        "rickshawNumber": { "type": "string", "description": "Unique Bajaj rickshaw registration number." },
+        "phoneNumber": { "type": "string", "description": "Driver phone number." },
+        "ownerUserId": { "type": "string", "description": "Optional linked Firebase Auth UID for driver sign-in." },
+        "ownerEmail": { "type": "string", "description": "Optional linked Google email for driver reference." },
+        "active": { "type": "boolean", "description": "Whether the driver account is enabled." },
+        "supervisorUids": { "type": "array", "description": "Bounded list (max 3) of authorized supervisor UIDs." },
+        "createdBy": { "type": "string", "description": "Supervisor UID who registered the driver." },
+        "createdAt": { "type": "string", "format": "date-time", "description": "Server timestamp." },
+        "updatedAt": { "type": "string", "format": "date-time", "description": "Server timestamp." }
+      },
+      "required": ["fullName", "rickshawNumber", "phoneNumber", "active", "supervisorUids", "createdBy", "createdAt", "updatedAt"]
+    },
+    "RickshawIndex": {
+      "title": "RickshawIndex",
+      "description": "Uniqueness index mapping rickshawNumber document ID to driverId.",
+      "type": "object",
+      "properties": {
+        "driverId": { "type": "string", "description": "Driver document ID owning this rickshaw number." },
+        "rickshawNumber": { "type": "string", "description": "Normalized rickshaw number matching doc ID." },
+        "createdAt": { "type": "string", "format": "date-time", "description": "Server timestamp." }
+      },
+      "required": ["driverId", "rickshawNumber", "createdAt"]
+    },
+    "QueueMeta": {
+      "title": "QueueMeta",
+      "description": "Canonical atomic transaction state document for Route 61 queue ordering.",
+      "type": "object",
+      "properties": {
+        "queueScope": { "type": "string", "enum": ["route_61"], "description": "Scope key for Route 61." },
+        "waitingIds": { "type": "array", "description": "Ordered list of waiting driver IDs (max 200)." },
+        "activeDriverId": { "type": "string", "description": "Currently called active driver ID, if any." },
+        "onTripIds": { "type": "array", "description": "Driver IDs currently on a trip (max 200)." },
+        "version": { "type": "integer", "description": "Monotonic queue version counter." },
+        "lastUpdatedBy": { "type": "string", "description": "UID of supervisor who performed the last change." },
+        "updatedAt": { "type": "string", "format": "date-time", "description": "Server timestamp." }
+      },
+      "required": ["queueScope", "waitingIds", "onTripIds", "version", "lastUpdatedBy", "updatedAt"]
+    },
+    "QueueEntry": {
+      "title": "QueueEntry",
+      "description": "Per-driver queue state document containing no PII.",
+      "type": "object",
+      "properties": {
+        "driverId": { "type": "string", "description": "Driver document ID matching this doc ID." },
+        "ownerUserId": { "type": "string", "description": "Optional linked Firebase Auth UID." },
+        "driverName": { "type": "string", "description": "Driver display name." },
+        "rickshawNumber": { "type": "string", "description": "Rickshaw registration number." },
+        "position": { "type": "integer", "description": "1..N while WAITING, 0 when ACTIVE or not queued." },
+        "status": { "type": "string", "enum": ["WAITING", "ACTIVE", "ON_TRIP", "IDLE"], "description": "Current lifecycle status." },
+        "queueScope": { "type": "string", "enum": ["route_61"], "description": "Queue scope key." },
+        "supervisorId": { "type": "string", "description": "Supervisor UID who last updated this entry." },
+        "activeTripId": { "type": "string", "description": "Current active trip doc ID when ON_TRIP." },
+        "addedAt": { "type": "string", "format": "date-time", "description": "Server timestamp when added to queue." },
+        "calledAt": { "type": "string", "format": "date-time", "description": "Server timestamp when called." },
+        "returnedAt": { "type": "string", "format": "date-time", "description": "Server timestamp when returned to queue." },
+        "updatedAt": { "type": "string", "format": "date-time", "description": "Server timestamp on last update." }
+      },
+      "required": ["driverId", "driverName", "rickshawNumber", "position", "status", "queueScope", "supervisorId", "updatedAt"]
+    },
+    "TripRecord": {
+      "title": "TripRecord",
+      "description": "Record of a rickshaw trip from departure confirmation to manual re-add.",
+      "type": "object",
+      "properties": {
+        "driverId": { "type": "string", "description": "Driver document ID." },
+        "ownerUserId": { "type": "string", "description": "Optional linked Firebase Auth UID." },
+        "driverName": { "type": "string", "description": "Driver full name." },
+        "rickshawNumber": { "type": "string", "description": "Rickshaw number." },
+        "calledBy": { "type": "string", "description": "Supervisor UID who confirmed departure." },
+        "calledByName": { "type": "string", "description": "Supervisor name who confirmed departure." },
+        "reAddedBy": { "type": "string", "description": "Supervisor UID who re-added the rickshaw." },
+        "reAddedByName": { "type": "string", "description": "Supervisor name who re-added the rickshaw." },
+        "status": { "type": "string", "enum": ["ON_TRIP", "COMPLETED"], "description": "Trip state." },
+        "supervisorUids": { "type": "array", "description": "Bounded list (max 3) of supervisor UIDs." },
+        "departureTime": { "type": "string", "format": "date-time", "description": "Server timestamp when departed." },
+        "returnTime": { "type": "string", "format": "date-time", "description": "Server timestamp when re-added to queue." }
+      },
+      "required": ["driverId", "driverName", "rickshawNumber", "calledBy", "calledByName", "status", "supervisorUids", "departureTime"]
+    },
+    "NotificationRecord": {
+      "title": "NotificationRecord",
+      "description": "Targeted turn arrival notification stored for a specific driver.",
+      "type": "object",
+      "properties": {
+        "driverId": { "type": "string", "description": "Target driver ID." },
+        "ownerUserId": { "type": "string", "description": "Optional linked Firebase Auth UID." },
+        "title": { "type": "string", "description": "Notification title." },
+        "message": { "type": "string", "description": "Notification message body." },
+        "read": { "type": "boolean", "description": "Whether the driver has read the notification." },
+        "supervisorUids": { "type": "array", "description": "Bounded list (max 3) of supervisor UIDs." },
+        "createdAt": { "type": "string", "format": "date-time", "description": "Server timestamp." }
+      },
+      "required": ["driverId", "title", "message", "read", "supervisorUids", "createdAt"]
+    },
+    "ActivityLog": {
+      "title": "ActivityLog",
+      "description": "Immutable supervisor audit log recording all queue and driver actions.",
+      "type": "object",
+      "properties": {
+        "supervisorId": { "type": "string", "description": "UID of supervisor who performed the action." },
+        "supervisorName": { "type": "string", "description": "Display name of supervisor." },
+        "action": {
+          "type": "string",
+          "enum": ["REGISTER_DRIVER", "REGISTER_AND_ADD", "ADD_TO_QUEUE", "CALL_NEXT", "CONFIRM_DEPARTURE", "RE_ADD_TO_QUEUE", "TOGGLE_DRIVER_STATUS", "LINK_DRIVER_ACCOUNT", "ADD_SUPERVISOR"],
+          "description": "Action code."
+        },
+        "driverId": { "type": "string", "description": "Related driver ID." },
+        "driverName": { "type": "string", "description": "Related driver name." },
+        "rickshawNumber": { "type": "string", "description": "Related rickshaw number." },
+        "details": { "type": "string", "description": "Arabic description of the operation." },
+        "supervisorUids": { "type": "array", "description": "Bounded list (max 3) of supervisor UIDs." },
+        "timestamp": { "type": "string", "format": "date-time", "description": "Server timestamp." }
+      },
+      "required": ["supervisorId", "supervisorName", "action", "driverId", "driverName", "rickshawNumber", "details", "supervisorUids", "timestamp"]
+    }
+  },
+  "firestore": {
+    "/users/{userId}": {
+      "schema": { "$ref": "#/entities/UserProfile" },
+      "description": "Authenticated user profiles with role and PII restricted to owner or supervisors."
+    },
+    "/supervisors/{supervisorId}": {
+      "schema": { "$ref": "#/entities/SupervisorRecord" },
+      "description": "Authorized Route 61 supervisors allowlist."
+    },
+    "/drivers/{driverId}": {
+      "schema": { "$ref": "#/entities/DriverRecord" },
+      "description": "Registered rickshaw drivers managed by supervisors."
+    },
+    "/rickshaw_index/{rickshawNumber}": {
+      "schema": { "$ref": "#/entities/RickshawIndex" },
+      "description": "Uniqueness index for rickshaw registration numbers."
+    },
+    "/queue_meta/{metaId}": {
+      "schema": { "$ref": "#/entities/QueueMeta" },
+      "description": "Single canonical queue state coordination document (id=state)."
+    },
+    "/queue/{driverId}": {
+      "schema": { "$ref": "#/entities/QueueEntry" },
+      "description": "Deterministic per-driver queue entry visible to signed-in Route 61 users."
+    },
+    "/trips/{tripId}": {
+      "schema": { "$ref": "#/entities/TripRecord" },
+      "description": "Rickshaw trip lifecycle records."
+    },
+    "/notifications/{notifId}": {
+      "schema": { "$ref": "#/entities/NotificationRecord" },
+      "description": "Targeted driver turn notifications."
+    },
+    "/activity_logs/{logId}": {
+      "schema": { "$ref": "#/entities/ActivityLog" },
+      "description": "Immutable audit trail accessible only to supervisors."
+    }
+  }
+}

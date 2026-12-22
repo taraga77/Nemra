@@ -1,0 +1,383 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // 1. Default-deny catch-all safety net
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // 2. Global hardened helper primitives
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function isValidRickshawId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 32 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function isTimestampValid(ts) {
+      return ts is timestamp && ts <= request.time;
+    }
+
+    function isBootstrappedSupervisor() {
+      return isSignedIn() &&
+             ('email_verified' in request.auth.token) &&
+             request.auth.token.email_verified == true &&
+             ('email' in request.auth.token) &&
+             request.auth.token.email == 'taraga0918@gmail.com';
+    }
+
+    function isSupervisor() {
+      return isBootstrappedSupervisor() ||
+             (isSignedIn() && exists(/databases/$(database)/documents/supervisors/$(request.auth.uid)));
+    }
+
+    function isValidSupervisorUids(list) {
+      return list is list &&
+             list.size() >= 1 &&
+             list.size() <= 3 &&
+             list[0] is string &&
+             list[0].size() <= 128;
+    }
+
+    // 3. Schema validation blueprints
+    function isValidUserProfile(data) {
+      return data.userId is string && data.userId.size() >= 1 && data.userId.size() <= 128 &&
+             data.fullName is string && data.fullName.size() >= 1 && data.fullName.size() <= 100 &&
+             data.email is string && data.email.size() >= 3 && data.email.size() <= 160 &&
+             data.role in ['SUPERVISOR', 'DRIVER'] &&
+             data.active is bool &&
+             (!('phoneNumber' in data) || (data.phoneNumber is string && data.phoneNumber.size() <= 30)) &&
+             (!('rickshawNumber' in data) || (data.rickshawNumber is string && data.rickshawNumber.size() <= 32)) &&
+             (!('linkedDriverId' in data) || (data.linkedDriverId is string && data.linkedDriverId.size() <= 128)) &&
+             isTimestampValid(data.createdAt) &&
+             isTimestampValid(data.updatedAt);
+    }
+
+    function isValidSupervisorRecord(data) {
+      return data.supervisorUid is string && data.supervisorUid.size() >= 1 && data.supervisorUid.size() <= 128 &&
+             data.email is string && data.email.size() >= 3 && data.email.size() <= 160 &&
+             data.fullName is string && data.fullName.size() >= 1 && data.fullName.size() <= 100 &&
+             data.addedBy is string && data.addedBy.size() >= 1 && data.addedBy.size() <= 128 &&
+             isTimestampValid(data.createdAt);
+    }
+
+    function isValidDriverRecord(data) {
+      return data.fullName is string && data.fullName.size() >= 2 && data.fullName.size() <= 100 &&
+             data.rickshawNumber is string && data.rickshawNumber.size() >= 1 && data.rickshawNumber.size() <= 32 &&
+             data.rickshawNumber.matches('^[a-zA-Z0-9_\\-]+$') &&
+             data.phoneNumber is string && data.phoneNumber.size() >= 6 && data.phoneNumber.size() <= 30 &&
+             data.active is bool &&
+             (!('ownerUserId' in data) || (data.ownerUserId is string && data.ownerUserId.size() <= 128)) &&
+             (!('ownerEmail' in data) || (data.ownerEmail is string && data.ownerEmail.size() <= 160)) &&
+             isValidSupervisorUids(data.supervisorUids) &&
+             data.createdBy is string && data.createdBy.size() >= 1 && data.createdBy.size() <= 128 &&
+             isTimestampValid(data.createdAt) &&
+             isTimestampValid(data.updatedAt);
+    }
+
+    function isValidRickshawIndex(data) {
+      return data.driverId is string && data.driverId.size() >= 1 && data.driverId.size() <= 128 &&
+             data.rickshawNumber is string && data.rickshawNumber.size() >= 1 && data.rickshawNumber.size() <= 32 &&
+             data.rickshawNumber.matches('^[a-zA-Z0-9_\\-]+$') &&
+             isTimestampValid(data.createdAt);
+    }
+
+    function isValidQueueMeta(data) {
+      return data.queueScope == 'route_61' &&
+             data.waitingIds is list && data.waitingIds.size() <= 200 &&
+             (data.waitingIds.size() == 0 || data.waitingIds[0] is string) &&
+             (!('activeDriverId' in data) || (data.activeDriverId is string && data.activeDriverId.size() <= 128)) &&
+             data.onTripIds is list && data.onTripIds.size() <= 200 &&
+             (data.onTripIds.size() == 0 || data.onTripIds[0] is string) &&
+             data.version is int && data.version >= 0 &&
+             data.lastUpdatedBy is string && data.lastUpdatedBy.size() >= 1 && data.lastUpdatedBy.size() <= 128 &&
+             isTimestampValid(data.updatedAt);
+    }
+
+    function isValidQueueEntry(data) {
+      return data.driverId is string && data.driverId.size() >= 1 && data.driverId.size() <= 128 &&
+             (!('ownerUserId' in data) || (data.ownerUserId is string && data.ownerUserId.size() <= 128)) &&
+             data.driverName is string && data.driverName.size() >= 2 && data.driverName.size() <= 100 &&
+             data.rickshawNumber is string && data.rickshawNumber.size() >= 1 && data.rickshawNumber.size() <= 32 &&
+             data.position is int && data.position >= 0 && data.position <= 500 &&
+             data.status in ['WAITING', 'ACTIVE', 'ON_TRIP', 'IDLE'] &&
+             data.queueScope == 'route_61' &&
+             data.supervisorId is string && data.supervisorId.size() >= 1 && data.supervisorId.size() <= 128 &&
+             (!('activeTripId' in data) || (data.activeTripId is string && data.activeTripId.size() <= 128)) &&
+             (!('addedAt' in data) || isTimestampValid(data.addedAt)) &&
+             (!('calledAt' in data) || isTimestampValid(data.calledAt)) &&
+             (!('returnedAt' in data) || isTimestampValid(data.returnedAt)) &&
+             isTimestampValid(data.updatedAt);
+    }
+
+    function isValidTripRecord(data) {
+      return data.driverId is string && data.driverId.size() >= 1 && data.driverId.size() <= 128 &&
+             (!('ownerUserId' in data) || (data.ownerUserId is string && data.ownerUserId.size() <= 128)) &&
+             data.driverName is string && data.driverName.size() >= 2 && data.driverName.size() <= 100 &&
+             data.rickshawNumber is string && data.rickshawNumber.size() >= 1 && data.rickshawNumber.size() <= 32 &&
+             data.calledBy is string && data.calledBy.size() >= 1 && data.calledBy.size() <= 128 &&
+             data.calledByName is string && data.calledByName.size() >= 1 && data.calledByName.size() <= 100 &&
+             (!('reAddedBy' in data) || (data.reAddedBy is string && data.reAddedBy.size() <= 128)) &&
+             (!('reAddedByName' in data) || (data.reAddedByName is string && data.reAddedByName.size() <= 100)) &&
+             data.status in ['ON_TRIP', 'COMPLETED'] &&
+             isValidSupervisorUids(data.supervisorUids) &&
+             isTimestampValid(data.departureTime) &&
+             (!('returnTime' in data) || isTimestampValid(data.returnTime));
+    }
+
+    function isValidNotificationRecord(data) {
+      return data.driverId is string && data.driverId.size() >= 1 && data.driverId.size() <= 128 &&
+             (!('ownerUserId' in data) || (data.ownerUserId is string && data.ownerUserId.size() <= 128)) &&
+             data.title is string && data.title.size() >= 1 && data.title.size() <= 100 &&
+             data.message is string && data.message.size() >= 1 && data.message.size() <= 400 &&
+             data.read is bool &&
+             isValidSupervisorUids(data.supervisorUids) &&
+             isTimestampValid(data.createdAt);
+    }
+
+    function isValidActivityLog(data) {
+      return data.supervisorId is string && data.supervisorId.size() >= 1 && data.supervisorId.size() <= 128 &&
+             data.supervisorName is string && data.supervisorName.size() >= 1 && data.supervisorName.size() <= 100 &&
+             data.action in [
+               'REGISTER_DRIVER',
+               'REGISTER_AND_ADD',
+               'ADD_TO_QUEUE',
+               'CALL_NEXT',
+               'CONFIRM_DEPARTURE',
+               'RE_ADD_TO_QUEUE',
+               'TOGGLE_DRIVER_STATUS',
+               'LINK_DRIVER_ACCOUNT',
+               'ADD_SUPERVISOR'
+             ] &&
+             data.driverId is string && data.driverId.size() >= 1 && data.driverId.size() <= 128 &&
+             data.driverName is string && data.driverName.size() >= 1 && data.driverName.size() <= 100 &&
+             data.rickshawNumber is string && data.rickshawNumber.size() >= 1 && data.rickshawNumber.size() <= 32 &&
+             data.details is string && data.details.size() >= 1 && data.details.size() <= 400 &&
+             isValidSupervisorUids(data.supervisorUids) &&
+             isTimestampValid(data.timestamp);
+    }
+
+    // 4. Collection rules
+
+    // USERS: PII strictly restricted to owner or supervisor; no role self-escalation
+    match /users/{userId} {
+      allow get: if isSignedIn() && isValidId(userId) && (request.auth.uid == userId || isSupervisor());
+      allow list: if isBootstrappedSupervisor();
+
+      allow create: if isSignedIn() &&
+                       isValidId(userId) &&
+                       isValidUserProfile(incoming()) &&
+                       incoming().userId == userId &&
+                       incoming().keys().hasAll(['userId', 'fullName', 'email', 'role', 'active', 'createdAt', 'updatedAt']) &&
+                       incoming().keys().hasOnly(['userId', 'fullName', 'email', 'phoneNumber', 'rickshawNumber', 'linkedDriverId', 'role', 'active', 'createdAt', 'updatedAt']) &&
+                       (
+                         (request.auth.uid == userId &&
+                          incoming().active == true &&
+                          (incoming().role == 'DRIVER' || (incoming().role == 'SUPERVISOR' && isSupervisor()))) ||
+                         isSupervisor()
+                       );
+
+      allow update: if isSignedIn() &&
+                       isValidId(userId) &&
+                       isValidUserProfile(incoming()) &&
+                       incoming().userId == existing().userId &&
+                       incoming().createdAt == existing().createdAt &&
+                       (
+                         (request.auth.uid == userId &&
+                          incoming().role == existing().role &&
+                          incoming().active == existing().active &&
+                          incoming().diff(existing()).affectedKeys().hasOnly(['fullName', 'phoneNumber', 'updatedAt'])) ||
+                         (isSupervisor() &&
+                          incoming().diff(existing()).affectedKeys().hasOnly(['fullName', 'phoneNumber', 'rickshawNumber', 'linkedDriverId', 'active', 'updatedAt']))
+                       );
+
+      allow delete: if false;
+    }
+
+    // SUPERVISORS: Trusted registry (max 3 managed by bootstrapped supervisor)
+    match /supervisors/{supervisorId} {
+      allow get: if isSignedIn() && isValidId(supervisorId) && (request.auth.uid == supervisorId || isSupervisor());
+      allow list: if isBootstrappedSupervisor();
+      allow create: if isBootstrappedSupervisor() &&
+                       isValidId(supervisorId) &&
+                       isValidSupervisorRecord(incoming()) &&
+                       incoming().supervisorUid == supervisorId &&
+                       incoming().addedBy == request.auth.uid &&
+                       incoming().keys().hasAll(['supervisorUid', 'email', 'fullName', 'addedBy', 'createdAt']) &&
+                       incoming().keys().hasOnly(['supervisorUid', 'email', 'fullName', 'addedBy', 'createdAt']);
+      allow update: if false;
+      allow delete: if isBootstrappedSupervisor() && isValidId(supervisorId);
+    }
+
+    // DRIVERS: Supervisor-managed registry (drivers can read their own linked record only)
+    match /drivers/{driverId} {
+      allow get: if isSignedIn() && isValidId(driverId) && (isSupervisor() || existing().ownerUserId == request.auth.uid);
+      allow list: if isSignedIn() && (isBootstrappedSupervisor() || request.auth.uid in existing().supervisorUids || existing().ownerUserId == request.auth.uid);
+
+      allow create: if isSignedIn() &&
+                       isValidId(driverId) &&
+                       isValidDriverRecord(incoming()) &&
+                       incoming().createdBy == request.auth.uid &&
+                       incoming().keys().hasAll(['fullName', 'rickshawNumber', 'phoneNumber', 'active', 'supervisorUids', 'createdBy', 'createdAt', 'updatedAt']) &&
+                       incoming().keys().hasOnly(['fullName', 'rickshawNumber', 'phoneNumber', 'ownerUserId', 'ownerEmail', 'active', 'supervisorUids', 'createdBy', 'createdAt', 'updatedAt']) &&
+                       isSupervisor();
+
+      allow update: if isSignedIn() &&
+                       isValidId(driverId) &&
+                       isValidDriverRecord(incoming()) &&
+                       incoming().createdBy == existing().createdBy &&
+                       incoming().createdAt == existing().createdAt &&
+                       incoming().diff(existing()).affectedKeys().hasOnly(['fullName', 'phoneNumber', 'ownerUserId', 'ownerEmail', 'active', 'supervisorUids', 'updatedAt']) &&
+                       isSupervisor();
+
+      allow delete: if false;
+    }
+
+    // RICKSHAW_INDEX: Uniqueness enforcement for rickshaw numbers
+    match /rickshaw_index/{rickshawNumber} {
+      allow get: if isSignedIn() && isValidRickshawId(rickshawNumber);
+      allow list: if false;
+      allow create: if isSignedIn() &&
+                       isValidRickshawId(rickshawNumber) &&
+                       isValidRickshawIndex(incoming()) &&
+                       incoming().rickshawNumber == rickshawNumber &&
+                       incoming().keys().hasAll(['driverId', 'rickshawNumber', 'createdAt']) &&
+                       incoming().keys().hasOnly(['driverId', 'rickshawNumber', 'createdAt']) &&
+                       isSupervisor();
+      allow update, delete: if false;
+    }
+
+    // QUEUE_META: Single canonical atomic coordination document (/queue_meta/state)
+    match /queue_meta/{metaId} {
+      allow get: if isSignedIn() && metaId == 'state';
+      allow list: if false;
+      allow create: if isSignedIn() &&
+                       metaId == 'state' &&
+                       isValidQueueMeta(incoming()) &&
+                       incoming().lastUpdatedBy == request.auth.uid &&
+                       incoming().keys().hasAll(['queueScope', 'waitingIds', 'onTripIds', 'version', 'lastUpdatedBy', 'updatedAt']) &&
+                       incoming().keys().hasOnly(['queueScope', 'waitingIds', 'activeDriverId', 'onTripIds', 'version', 'lastUpdatedBy', 'updatedAt']) &&
+                       isSupervisor();
+      allow update: if isSignedIn() &&
+                       metaId == 'state' &&
+                       isValidQueueMeta(incoming()) &&
+                       incoming().queueScope == existing().queueScope &&
+                       incoming().lastUpdatedBy == request.auth.uid &&
+                       incoming().diff(existing()).affectedKeys().hasOnly(['waitingIds', 'activeDriverId', 'onTripIds', 'version', 'lastUpdatedBy', 'updatedAt']) &&
+                       isSupervisor();
+      allow delete: if false;
+    }
+
+    // QUEUE: Route 61 non-PII live queue; readable by signed-in users with queueScope filter, writable ONLY by supervisors
+    match /queue/{driverId} {
+      allow get: if isSignedIn() && isValidId(driverId);
+      allow list: if isSignedIn() && existing().queueScope == 'route_61';
+
+      allow create: if isSignedIn() &&
+                       isValidId(driverId) &&
+                       isValidQueueEntry(incoming()) &&
+                       incoming().driverId == driverId &&
+                       incoming().supervisorId == request.auth.uid &&
+                       incoming().keys().hasAll(['driverId', 'driverName', 'rickshawNumber', 'position', 'status', 'queueScope', 'supervisorId', 'updatedAt']) &&
+                       incoming().keys().hasOnly(['driverId', 'ownerUserId', 'driverName', 'rickshawNumber', 'position', 'status', 'queueScope', 'supervisorId', 'activeTripId', 'addedAt', 'calledAt', 'returnedAt', 'updatedAt']) &&
+                       isSupervisor();
+
+      allow update: if isSignedIn() &&
+                       isValidId(driverId) &&
+                       isValidQueueEntry(incoming()) &&
+                       incoming().driverId == existing().driverId &&
+                       incoming().queueScope == existing().queueScope &&
+                       incoming().supervisorId == request.auth.uid &&
+                       incoming().diff(existing()).affectedKeys().hasOnly(['ownerUserId', 'driverName', 'rickshawNumber', 'position', 'status', 'supervisorId', 'activeTripId', 'addedAt', 'calledAt', 'returnedAt', 'updatedAt']) &&
+                       isSupervisor();
+
+      allow delete: if false;
+    }
+
+    // TRIPS: Active/completed trips; drivers read only their own, supervisors read/manage all
+    match /trips/{tripId} {
+      allow get: if isSignedIn() && isValidId(tripId) && (isSupervisor() || existing().ownerUserId == request.auth.uid);
+      allow list: if isSignedIn() && (isBootstrappedSupervisor() || request.auth.uid in existing().supervisorUids || existing().ownerUserId == request.auth.uid);
+
+      allow create: if isSignedIn() &&
+                       isValidId(tripId) &&
+                       isValidTripRecord(incoming()) &&
+                       incoming().calledBy == request.auth.uid &&
+                       incoming().status == 'ON_TRIP' &&
+                       incoming().keys().hasAll(['driverId', 'driverName', 'rickshawNumber', 'calledBy', 'calledByName', 'status', 'supervisorUids', 'departureTime']) &&
+                       incoming().keys().hasOnly(['driverId', 'ownerUserId', 'driverName', 'rickshawNumber', 'calledBy', 'calledByName', 'reAddedBy', 'reAddedByName', 'status', 'supervisorUids', 'departureTime', 'returnTime']) &&
+                       isSupervisor();
+
+      // Terminal state lock: COMPLETED trips cannot be updated again
+      allow update: if isSignedIn() &&
+                       isValidId(tripId) &&
+                       isValidTripRecord(incoming()) &&
+                       existing().status == 'ON_TRIP' &&
+                       incoming().status == 'COMPLETED' &&
+                       incoming().driverId == existing().driverId &&
+                       incoming().calledBy == existing().calledBy &&
+                       incoming().departureTime == existing().departureTime &&
+                       incoming().reAddedBy == request.auth.uid &&
+                       incoming().diff(existing()).affectedKeys().hasOnly(['status', 'returnTime', 'reAddedBy', 'reAddedByName', 'supervisorUids']) &&
+                       isSupervisor();
+
+      allow delete: if false;
+    }
+
+    // NOTIFICATIONS: Targeted alerts; driver can only read & mark own notification read
+    match /notifications/{notifId} {
+      allow get: if isSignedIn() && isValidId(notifId) && (isSupervisor() || existing().ownerUserId == request.auth.uid);
+      allow list: if isSignedIn() && (isBootstrappedSupervisor() || request.auth.uid in existing().supervisorUids || existing().ownerUserId == request.auth.uid);
+
+      allow create: if isSignedIn() &&
+                       isValidId(notifId) &&
+                       isValidNotificationRecord(incoming()) &&
+                       incoming().read == false &&
+                       incoming().keys().hasAll(['driverId', 'title', 'message', 'read', 'supervisorUids', 'createdAt']) &&
+                       incoming().keys().hasOnly(['driverId', 'ownerUserId', 'title', 'message', 'read', 'supervisorUids', 'createdAt']) &&
+                       isSupervisor();
+
+      allow update: if isSignedIn() &&
+                       isValidId(notifId) &&
+                       isValidNotificationRecord(incoming()) &&
+                       incoming().driverId == existing().driverId &&
+                       incoming().createdAt == existing().createdAt &&
+                       incoming().title == existing().title &&
+                       incoming().message == existing().message &&
+                       incoming().diff(existing()).affectedKeys().hasOnly(['read']) &&
+                       (existing().ownerUserId == request.auth.uid || isSupervisor());
+
+      allow delete: if false;
+    }
+
+    // ACTIVITY_LOGS: Immutable audit trail for supervisors only
+    match /activity_logs/{logId} {
+      allow get: if isSignedIn() && isValidId(logId) && isSupervisor();
+      allow list: if isSignedIn() && (isBootstrappedSupervisor() || request.auth.uid in existing().supervisorUids);
+
+      allow create: if isSignedIn() &&
+                       isValidId(logId) &&
+                       isValidActivityLog(incoming()) &&
+                       incoming().supervisorId == request.auth.uid &&
+                       incoming().keys().hasAll(['supervisorId', 'supervisorName', 'action', 'driverId', 'driverName', 'rickshawNumber', 'details', 'supervisorUids', 'timestamp']) &&
+                       incoming().keys().hasOnly(['supervisorId', 'supervisorName', 'action', 'driverId', 'driverName', 'rickshawNumber', 'details', 'supervisorUids', 'timestamp']) &&
+                       isSupervisor();
+
+      allow update, delete: if false;
+    }
+  }
+}

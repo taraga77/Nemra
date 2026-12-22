@@ -1,0 +1,6 @@
+{
+  "name": "دور 61",
+  "description": "نظام إدارة دور ركشات البجاج لخط 61 في السودان مع تحديثات فورية وصلاحيات المشرفين والسائقين",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
